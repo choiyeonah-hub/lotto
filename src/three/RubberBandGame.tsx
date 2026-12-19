@@ -110,11 +110,11 @@ export function RubberBandField() {
     runtime.band.depression = Math.max(...ropes.map(maxDepression))
     runtime.band.displacement = Math.max(...ropes.map(maxDisplacement))
 
-    const band = st.band
-    if (!band?.active) return
+    const sim = runtime.bandSim
+    if (!sim || !st.band) return
     const p = runtime.player
     const { state, events } = updateBand(
-      band,
+      sim,
       {
         x: p.x - BAND_CENTER.x,
         z: p.z - BAND_CENTER.z,
@@ -126,7 +126,8 @@ export function RubberBandField() {
       },
       BAND_GEOM,
     )
-    st.setBand(state)
+    runtime.bandSim = state
+    if (state.stepIndex !== st.band.stepIndex || state.message !== st.band.message) st.showBand(state.stepIndex, state.message)
     for (const e of events) {
       if (e === 'stumble' && !p.action) {
         p.action = 'land' // 가볍게 균형 잡기

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { BAND_STEPS, initBand, type BandLevelId, type BandState } from '../game/rubberBand'
+import { initBand, type BandLevelId } from '../game/rubberBand'
+import { runtime } from './runtime'
 import { answer, startDialogue, type DialogueState } from '../game/dialogue'
 import {
   addMemoryNote,
@@ -45,7 +46,8 @@ interface UiState {
   subtitle: string | null
   settings: Settings
   panel: Panel
-  band: (BandState & { active: boolean; level: BandLevelId; rounds: number }) | null
+  /** 화면에 보이는 진행 상황만. 매 프레임 판정 상태는 runtime.bandSim 한 곳에 있다 */
+  band: { stepIndex: number; message: string; level: BandLevelId } | null
   dialogue: DialogueState | null
   memories: Record<string, ObjectMemory>
   /** 대화 저장 직후, 방 상자를 열면 새 문장이 반짝이도록 */
@@ -63,7 +65,7 @@ interface UiState {
   setSettings(p: Partial<Settings>): void
   openPanel(p: Panel): void
   startBand(): void
-  setBand(s: BandState): void
+  showBand(stepIndex: number, message: string): void
   setLevel(l: BandLevelId): void
   endBand(): void
   openDialogue(): void
@@ -103,6 +105,7 @@ export const useStore = create<UiState>((set, get) => ({
     set({ memories, room, profile, loaded: true })
   },
   go(scene, spawn = 'start') {
+    runtime.bandSim = null
     set({ scene, spawn, nearby: null, panel: null, band: null, placing: null, selected: null })
     if (scene === 'room' && get().profile.roomKind === null) set({ panel: 'roomKind' })
   },
@@ -128,20 +131,20 @@ export const useStore = create<UiState>((set, get) => ({
     set({ panel })
   },
   startBand() {
-    set({ band: { ...initBand(), active: true, level: get().band?.level ?? 'ankle', rounds: get().band?.rounds ?? 0 } })
+    const level = get().band?.level ?? 'ankle'
+    runtime.bandSim = initBand()
+    set({ band: { stepIndex: 0, message: runtime.bandSim.message, level } })
   },
-  setBand(s) {
+  showBand(stepIndex, message) {
     const b = get().band
-    if (!b) return
-    if (b.stepIndex !== s.stepIndex || b.message !== s.message || b.side !== s.side || b.releasePending !== s.releasePending || !!b.crossing !== !!s.crossing)
-      set({ band: { ...b, ...s, rounds: s.stepIndex >= BAND_STEPS.length && b.stepIndex < BAND_STEPS.length ? b.rounds + 1 : b.rounds } })
-    else Object.assign(b, s) // 판정용 내부 값만 바뀐 경우 리렌더 생략
+    if (b) set({ band: { ...b, stepIndex, message } })
   },
   setLevel(level) {
-    const b = get().band
-    if (b) set({ band: { ...b, ...initBand(), level } })
+    runtime.bandSim = initBand()
+    set({ band: { stepIndex: 0, message: runtime.bandSim.message, level } })
   },
   endBand() {
+    runtime.bandSim = null
     set({ band: null })
   },
   openDialogue() {

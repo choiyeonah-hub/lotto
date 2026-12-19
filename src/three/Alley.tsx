@@ -3,7 +3,7 @@
  * 문방구, 공터(고무줄놀이 장소)가 실제 3D 좌표에 놓인다.
  */
 import { useFrame } from '@react-three/fiber'
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boxAt, type Box2 } from '../game/collision'
@@ -443,6 +443,10 @@ function Rain() {
 }
 
 export function Alley() {
+  useLayoutEffect(() => {
+    runtime.bounds = ALLEY_BOUNDS
+    runtime.colliders = ALLEY_COLLIDERS
+  }, [])
   const time = useStore((s) => s.settings.time)
   const rain = useStore((s) => s.settings.rain)
   const night = time === 'night'

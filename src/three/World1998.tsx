@@ -8,10 +8,10 @@ import * as THREE from 'three'
 import { clearInput } from '../state/input'
 import { runtime } from '../state/runtime'
 import { useStore } from '../state/store'
-import { ALLEY_BOUNDS, ALLEY_COLLIDERS, ALLEY_ZONES, Alley, SPAWN } from './Alley'
+import { ALLEY_ZONES, Alley, SPAWN } from './Alley'
 import { CameraController } from './CameraController'
 import { Player } from './PlayerController'
-import { ROOM_BOUNDS, ROOM_SPAWN, ROOM_ZONES, Room, roomColliders } from './Room'
+import { ROOM_SPAWN, ROOM_ZONES, Room } from './Room'
 
 const SUN = {
   sunset: { pos: [-60, 9, -25] as THREE.Vector3Tuple, color: '#ffb36b', intensity: 2.3, hemi: ['#ffd7b0', '#5b4a3a', 0.75], fog: '#e7b48f' },
@@ -132,8 +132,6 @@ function SceneContent() {
     runtime.camera.yaw = sp.yaw
     runtime.camera.pitch = scene === 'room' ? 0.72 : 0.38
     runtime.camera.dist = scene === 'room' ? 2.4 : 4.2
-    runtime.bounds = scene === 'room' ? ROOM_BOUNDS : ALLEY_BOUNDS
-    runtime.colliders = scene === 'room' ? roomColliders(useStore.getState().room) : ALLEY_COLLIDERS
   }, [scene, spawn])
 
   return (

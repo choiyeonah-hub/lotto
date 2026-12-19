@@ -16,7 +16,7 @@ export default function App() {
 
   useEffect(() => {
     void useStore.getState().load()
-    exposeDebug(() => useStore.getState(), {})
+    exposeDebug(() => useStore.getState())
     return installKeyboard()
   }, [])
 

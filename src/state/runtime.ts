@@ -4,6 +4,7 @@
  */
 import type { AnimState, ActionKind } from '../game/animation'
 import type { Box2 } from '../game/collision'
+import type { BandState } from '../game/rubberBand'
 import type { Rope, Sphere } from '../game/rope'
 import type { Camera } from 'three'
 import { Vector3 } from 'three'
@@ -58,6 +59,8 @@ export const runtime = {
   ropeHeight: 0.12,
   hook: null as { strand: number; index: number } | null,
   band: { depression: 0, displacement: 0 },
+  /** 고무줄놀이 진행 판정 상태 (놀이 중일 때만) */
+  bandSim: null as BandState | null,
   cam: null as Camera | null,
   render: { calls: 0, triangles: 0 },
 }
@@ -68,7 +71,7 @@ declare global {
   }
 }
 
-export function exposeDebug(getUi: () => unknown, actions: Record<string, unknown>) {
+export function exposeDebug(getUi: () => unknown) {
   window.__by1998 = {
     runtime,
     get ui() {
@@ -80,6 +83,5 @@ export function exposeDebug(getUi: () => unknown, actions: Record<string, unknow
       const v = new Vector3(x, y, z).project(runtime.cam)
       return { x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight }
     },
-    ...actions,
   }
 }

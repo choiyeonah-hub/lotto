@@ -4,7 +4,7 @@
  */
 import type { ThreeEvent } from '@react-three/fiber'
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { boxAt, type Box2 } from '../game/collision'
 import { propById } from '../data/props'
@@ -406,7 +406,7 @@ function PlacementGhost() {
   )
 }
 
-export function roomColliders(room: { propId: string; x: number; z: number }[]): Box2[] {
+function roomColliders(room: { propId: string; x: number; z: number }[]): Box2[] {
   return [
     ...ROOM_FIXED,
     ...room.map((p) => {
@@ -421,7 +421,8 @@ export function Room() {
   const count = useStore((s) => s.memories[RUBBER_BAND_BOX]?.notes.length ?? 0)
   const openPanel = useStore((s) => s.openPanel)
   const room = useStore((s) => s.room)
-  useEffect(() => {
+  useLayoutEffect(() => {
+    runtime.bounds = ROOM_BOUNDS
     runtime.colliders = roomColliders(room)
   }, [room])
   return (
