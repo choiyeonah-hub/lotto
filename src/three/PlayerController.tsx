@@ -18,6 +18,7 @@ import { nearestPoint } from '../game/rope'
 import { moveAxis, takeActions } from '../state/input'
 import { runtime } from '../state/runtime'
 import { useStore } from '../state/store'
+import { BAND } from '../game/rubberBand'
 import { CharacterRig, PLAYER_LOOK } from './CharacterRig'
 
 const WALK = 2.4
@@ -65,9 +66,16 @@ export function Player({ onInteract }: { onInteract: () => void }) {
     runtime.frame++
     runtime.time += dt
 
+    // 고무줄놀이 중에는 걸어 다니지 않고, 동작은 줄을 기준으로 한다
+    const inBand = runtime.bandSim !== null
+    const faceBand = () => {
+      if (inBand) p.yaw = p.z > BAND.z ? Math.PI : 0
+    }
+
     // --- 일회성 입력 처리 ---
     for (const a of takeActions()) {
-      const busy = p.action === 'step' || p.action === 'hook' || p.action === 'turn'
+      if (a === 'jump' || a === 'step' || a === 'hook' || a === 'turn') runtime.lastPress = { action: a, time: runtime.time }
+      const busy = p.action === 'step' || p.action === 'hook' || p.action === 'turn' || runtime.goto !== null
       if (a === 'jump' && p.grounded && !busy) {
         p.vy = JUMP_V
         p.grounded = false
@@ -75,9 +83,17 @@ export function Player({ onInteract }: { onInteract: () => void }) {
         if (p.hooked) {
           p.hooked = false
           runtime.hook = null
+        } else if (inBand) {
+          // 줄 건너편 놀이 자리로 폴짝: 공중에 있는 시간 동안 수평으로 이동
+          const air = (2 * JUMP_V) / GRAVITY
+          const target = BAND.z + (p.z > BAND.z ? -1 : 1) * BAND.spotZ
+          p.vx = (BAND.x - p.x) / air
+          p.vz = (target - p.z) / air
+          p.yaw = p.vz > 0 ? 0 : Math.PI
         }
         p.action = null
       } else if (a === 'step' && p.grounded && !busy && !p.hooked) {
+        faceBand()
         const t = strandAhead(p.x, p.z, p.yaw)
         if (!t) tooFar()
         s.lunge = t ? THREE.MathUtils.clamp(t.forward - (0.2 + FOOT_FWD), -0.15, 0.6) : 0
@@ -88,6 +104,7 @@ export function Player({ onInteract }: { onInteract: () => void }) {
           p.hooked = false
           runtime.hook = null
         } else {
+          faceBand()
           const t = strandAhead(p.x, p.z, p.yaw)
           if (!t) tooFar()
           s.lunge = t ? THREE.MathUtils.clamp(t.forward - (0.26 + FOOT_FWD), -0.15, 0.6) : 0
@@ -115,7 +132,7 @@ export function Player({ onInteract }: { onInteract: () => void }) {
     // --- 동작 진행 ---
     const ax = moveAxis()
     if (p.sitting && Math.hypot(ax.x, ax.y) > 0.1) p.sitting = false // 이동하려 하면 일어난다
-    let lockMove = p.hooked || p.sitting
+    let lockMove = p.hooked || p.sitting || inBand
     if (p.action) {
       const dur = ACTION_DURATION[p.action]
       const prevT = p.actionT
@@ -153,13 +170,25 @@ export function Player({ onInteract }: { onInteract: () => void }) {
     const cy = runtime.camera.yaw
     let mx = 0
     let mz = 0
-    if (!lockMove) {
+    const go = runtime.goto
+    if (go && p.grounded && !p.action) {
+      // 놀이 자리로 걸어간다
+      mx = go.x - p.x
+      mz = go.z - p.z
+      if (Math.hypot(mx, mz) < 0.06) {
+        p.x = go.x
+        p.z = go.z
+        p.yaw = go.yaw
+        runtime.goto = null
+        mx = mz = 0
+      }
+    } else if (!lockMove) {
       mx = Math.sin(cy) * ax.y - Math.cos(cy) * ax.x
       mz = Math.cos(cy) * ax.y + Math.sin(cy) * ax.x
     }
     const mag = Math.hypot(mx, mz)
-    const speed = mag > 0.05 ? mag * (ax.run ? RUN : WALK) : 0
-    if (mag > 0.05) {
+    const speed = go ? Math.min(WALK, mag / dt) : mag > 0.05 ? mag * (ax.run ? RUN : WALK) : 0
+    if (mag > 0.05 || (go && mag > 0)) {
       p.sitting = false
       const target = Math.atan2(mx, mz)
       let diff = target - p.yaw
@@ -167,6 +196,10 @@ export function Player({ onInteract }: { onInteract: () => void }) {
       p.yaw += diff * Math.min(1, dt * 12)
       p.x += (mx / mag) * speed * dt
       p.z += (mz / mag) * speed * dt
+    }
+    if (!p.grounded) {
+      p.x += p.vx * dt
+      p.z += p.vz * dt
     }
     p.speed = THREE.MathUtils.lerp(p.speed, speed, Math.min(1, dt * 10))
     const r = resolveCircle(p.x, p.z, RADIUS, runtime.colliders, runtime.bounds)
@@ -180,7 +213,7 @@ export function Player({ onInteract }: { onInteract: () => void }) {
       p.y += p.vy * dt
       if (p.y <= 0) {
         p.y = 0
-        p.vy = 0
+        p.vx = p.vy = p.vz = 0
         p.grounded = true
       }
     }

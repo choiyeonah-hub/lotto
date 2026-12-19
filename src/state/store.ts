@@ -1,53 +1,39 @@
 import { create } from 'zustand'
-import { initBand, type BandLevelId } from '../game/rubberBand'
+import { answer, startDialogue, recordLine, type DialogueState, type PlayRecord } from '../game/dialogue'
+import { BAND, initBand, playRecord, type PressAction } from '../game/rubberBand'
+import { addMemoryNote, deleteMemoryNote, loadMemories, loadRoom, saveRoom, RUBBER_BAND_BOX, type ObjectMemory, type PlacedProp } from '../services/storage'
 import { runtime } from './runtime'
-import { answer, startDialogue, type DialogueState } from '../game/dialogue'
-import {
-  addMemoryNote,
-  deleteMemoryNote,
-  loadMemories,
-  loadProfile,
-  loadRoom,
-  saveProfile,
-  saveRoom,
-  RUBBER_BAND_BOX,
-  type ObjectMemory,
-  type PlacedProp,
-  type Profile,
-  type RoomKind,
-} from '../services/storage'
 
 export type SceneId = 'title' | 'alley' | 'room'
-export type Panel = null | 'decorate' | 'memoryBox' | 'music' | 'settings' | 'roomKind' | 'about' | 'propMemo'
+export type Spawn = 'band' | 'start' | 'fromRoom'
+export type Panel = null | 'decorate' | 'memoryBox' | 'info'
 
-export interface Settings {
-  time: 'sunset' | 'day' | 'night'
-  rain: boolean
-  quality: 'high' | 'low'
-  subtitles: boolean
-  touch: boolean
-}
+/** 기기에 따라 자동으로 정한다 (설정 화면 없음) */
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+/** 주소 끝에 ?lite 를 붙이면 그림자를 끈 가벼운 화질 (느린 PC·자동 테스트용) */
+const LITE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('lite')
+export const DEVICE = { touch: COARSE, lowGfx: COARSE || LITE }
 
-const SETTINGS_KEY = 'by1998.settings'
-const defaultSettings = (): Settings => {
-  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
-  const base: Settings = { time: 'sunset', rain: false, quality: coarse ? 'low' : 'high', subtitles: true, touch: coarse }
-  try {
-    return { ...base, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') }
-  } catch {
-    return base
-  }
+/** 고무줄놀이 중 화면에 보이는 것 (매 프레임 판정 상태는 runtime.bandSim 한 곳에 있다) */
+export interface BandView {
+  level: number
+  best: number
+  /** 지금 박자의 구호 (하나·둘… 또는 '폴짝 넘고') */
+  beat: string
+  key: PressAction | null
+  /** 지금 동작 번호 0..5, 세는 중이면 -1 */
+  index: number
+  message: string
+  done: boolean
 }
 
 interface UiState {
   scene: SceneId
-  spawn: 'start' | 'fromRoom'
+  spawn: Spawn
   nearby: { id: string; label: string } | null
   subtitle: string | null
-  settings: Settings
   panel: Panel
-  /** 화면에 보이는 진행 상황만. 매 프레임 판정 상태는 runtime.bandSim 한 곳에 있다 */
-  band: { stepIndex: number; message: string; level: BandLevelId } | null
+  band: BandView | null
   dialogue: DialogueState | null
   memories: Record<string, ObjectMemory>
   /** 대화 저장 직후, 방 상자를 열면 새 문장이 반짝이도록 */
@@ -55,20 +41,16 @@ interface UiState {
   room: PlacedProp[]
   placing: { propId: string; moveId?: string } | null
   selected: string | null
-  profile: Profile
-  loaded: boolean
 
   load(): Promise<void>
-  go(scene: SceneId, spawn?: UiState['spawn']): void
+  go(scene: SceneId, spawn?: Spawn, panel?: Panel): void
   setNearby(n: UiState['nearby']): void
   say(text: string | null): void
-  setSettings(p: Partial<Settings>): void
   openPanel(p: Panel): void
   startBand(): void
-  showBand(stepIndex: number, message: string): void
-  setLevel(l: BandLevelId): void
+  showBand(v: BandView): void
   endBand(): void
-  openDialogue(): void
+  openDialogue(record: PlayRecord): void
   answerDialogue(input: { value?: string; text?: string }): Promise<void>
   closeDialogue(): void
   addNote(objectId: string, text: string): Promise<void>
@@ -78,17 +60,26 @@ interface UiState {
   select(id: string | null): void
   rotateSelected(delta: number): void
   removeSelected(): void
-  setRoomKind(k: RoomKind): void
 }
 
 let subtitleTimer: ReturnType<typeof setTimeout> | undefined
 
+/** 고무줄 앞 놀이 자리 (현재 서 있는 쪽) */
+export const bandSpot = (z: number) => {
+  const side = z > BAND.z ? 1 : -1
+  return { x: BAND.x, z: BAND.z + side * BAND.spotZ, yaw: side > 0 ? Math.PI : 0 }
+}
+
+function beginBand(set: (p: Partial<UiState>) => void) {
+  runtime.bandSim = initBand(runtime.time)
+  set({ band: { level: 0, best: -1, beat: '', key: null, index: -1, message: runtime.bandSim.message, done: false } })
+}
+
 export const useStore = create<UiState>((set, get) => ({
   scene: 'title',
-  spawn: 'start',
+  spawn: 'band',
   nearby: null,
   subtitle: null,
-  settings: defaultSettings(),
   panel: null,
   band: null,
   dialogue: null,
@@ -97,58 +88,45 @@ export const useStore = create<UiState>((set, get) => ({
   room: [],
   placing: null,
   selected: null,
-  profile: { roomKind: null, favoriteMusic: [] },
-  loaded: false,
 
   async load() {
-    const [memories, room, profile] = await Promise.all([loadMemories(), loadRoom(), loadProfile()])
-    set({ memories, room, profile, loaded: true })
+    const [memories, room] = await Promise.all([loadMemories(), loadRoom()])
+    set({ memories, room })
   },
-  go(scene, spawn = 'start') {
+  /** spawn 'band'이면 고무줄 앞에 서서 바로 놀이를 시작한다 */
+  go(scene, spawn = 'start', panel = null) {
     runtime.bandSim = null
-    set({ scene, spawn, nearby: null, panel: null, band: null, placing: null, selected: null })
-    if (scene === 'room' && get().profile.roomKind === null) set({ panel: 'roomKind' })
+    runtime.goto = null
+    set({ scene, spawn, nearby: null, panel, band: null, placing: null, selected: null })
+    if (scene === 'alley' && spawn === 'band') beginBand(set)
   },
   setNearby(n) {
-    const cur = get().nearby
-    if (cur?.id !== n?.id) set({ nearby: n })
+    if (get().nearby?.id !== n?.id) set({ nearby: n })
   },
   say(text) {
     clearTimeout(subtitleTimer)
     set({ subtitle: text })
     if (text) subtitleTimer = setTimeout(() => set({ subtitle: null }), 5200)
   },
-  setSettings(p) {
-    const settings = { ...get().settings, ...p }
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-    } catch {
-      /* 저장 불가 환경에서는 이번 세션에만 적용 */
-    }
-    set({ settings })
-  },
   openPanel(panel) {
     set({ panel })
   },
   startBand() {
-    const level = get().band?.level ?? 'ankle'
-    runtime.bandSim = initBand()
-    set({ band: { stepIndex: 0, message: runtime.bandSim.message, level } })
+    beginBand(set)
+    runtime.goto = bandSpot(runtime.player.z)
   },
-  showBand(stepIndex, message) {
-    const b = get().band
-    if (b) set({ band: { ...b, stepIndex, message } })
-  },
-  setLevel(level) {
-    runtime.bandSim = initBand()
-    set({ band: { stepIndex: 0, message: runtime.bandSim.message, level } })
+  showBand(band) {
+    set({ band })
   },
   endBand() {
+    const sim = runtime.bandSim
     runtime.bandSim = null
+    runtime.goto = null
     set({ band: null })
+    if (sim && sim.best >= 0 && !get().dialogue) get().openDialogue(playRecord(sim))
   },
-  openDialogue() {
-    set({ dialogue: startDialogue() })
+  openDialogue(record) {
+    set({ dialogue: startDialogue(record) })
   },
   async answerDialogue(input) {
     const d = get().dialogue
@@ -156,7 +134,7 @@ export const useStore = create<UiState>((set, get) => ({
     const next = answer(d, input)
     set({ dialogue: next })
     if (next.saveRequested && !d.saveRequested && next.words) {
-      const memories = await addMemoryNote(RUBBER_BAND_BOX, { text: next.words, source: 'dialogue', alsoForMe: next.alsoForMe })
+      const memories = await addMemoryNote(RUBBER_BAND_BOX, { text: next.words, source: 'dialogue', alsoForMe: next.alsoForMe, context: recordLine(next.record) })
       const notes = memories[RUBBER_BAND_BOX].notes
       set({ memories, lastSavedNoteId: notes[notes.length - 1].id })
     }
@@ -196,10 +174,5 @@ export const useStore = create<UiState>((set, get) => ({
     const room = get().room.filter((p) => p.id !== id)
     set({ room, selected: null })
     void saveRoom(room)
-  },
-  setRoomKind(roomKind) {
-    const profile = { ...get().profile, roomKind }
-    set({ profile, panel: null })
-    void saveProfile(profile)
   },
 }))

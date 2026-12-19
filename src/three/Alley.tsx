@@ -2,15 +2,14 @@
  * Alley — 1998년 한국 주택가 골목. 연립·단독주택, 콘크리트 담과 대문, 전봇대와 전선,
  * 문방구, 공터(고무줄놀이 장소)가 실제 3D 좌표에 놓인다.
  */
-import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boxAt, type Box2 } from '../game/collision'
 import { runtime } from '../state/runtime'
-import { useStore } from '../state/store'
 import { asphalt, brick, concrete, dirt, sidewalk, signText, wood } from './textures'
-import { RubberBandField, BAND_CENTER } from './RubberBandGame'
+import { BAND } from '../game/rubberBand'
+import { RubberBandField } from './RubberBandGame'
 
 export const ALLEY_BOUNDS: Box2 = { minX: -21.5, maxX: 21.5, minZ: -7.3, maxZ: 7.3 }
 export const ALLEY_COLLIDERS: Box2[] = [
@@ -20,12 +19,16 @@ export const ALLEY_COLLIDERS: Box2[] = [
   boxAt(13.2, 5.6, 2.2, 1.4), // 평상
   boxAt(14, 7, 0.4, 0.4), // 전봇대
 ]
-export const SPAWN = { start: { x: 0, z: 0, yaw: Math.PI / 2 }, fromRoom: { x: -6, z: -2.2, yaw: 0 } }
+export const SPAWN = {
+  band: { x: BAND.x, z: BAND.z - BAND.spotZ, yaw: 0 },
+  start: { x: 0, z: 0, yaw: Math.PI / 2 },
+  fromRoom: { x: -6, z: -2.2, yaw: 0 },
+}
 
 export const ALLEY_ZONES = [
   { id: 'home', label: '우리 집에 들어가기', x: -6, z: -2.6, r: 1.4 },
   { id: 'shop', label: '문방구 둘러보기', x: 4.5, z: 2.6, r: 1.8 },
-  { id: 'band', label: '고무줄놀이 하기', x: BAND_CENTER.x, z: BAND_CENTER.z, r: 3.2 },
+  { id: 'band', label: '고무줄놀이 하기', x: BAND.x, z: BAND.z, r: 3.2 },
 ]
 
 const occ = { occluder: true }
@@ -40,7 +43,6 @@ function Building({
   h,
   tex,
   facing,
-  night,
   roof,
   tank,
 }: {
@@ -51,7 +53,6 @@ function Building({
   h: number
   tex: THREE.Texture
   facing: 1 | -1
-  night: boolean
   roof?: string
   tank?: boolean
 }) {
@@ -64,11 +65,11 @@ function Building({
     t.needsUpdate = true
     return {
       wall: new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }),
-      win: new THREE.MeshStandardMaterial({ color: night ? '#ffd58a' : '#38464f', emissive: night ? '#ffb347' : '#000000', emissiveIntensity: night ? 1.4 : 0, roughness: 0.25, metalness: 0.2 }),
+      win: new THREE.MeshStandardMaterial({ color: '#38464f', roughness: 0.25, metalness: 0.2 }),
       frame: new THREE.MeshStandardMaterial({ color: '#d8d2c4', roughness: 0.7 }),
       grill: new THREE.MeshStandardMaterial({ color: '#3d4a3f', roughness: 0.6, metalness: 0.4 }),
     }
-  }, [tex, w, h, night])
+  }, [tex, w, h])
   return (
     <group>
       <mesh position={[x, h / 2, z]} material={mats.wall} castShadow receiveShadow userData={occ}>
@@ -191,7 +192,7 @@ function Gate({ x, z, color, label, facing = 1 }: { x: number; z: number; color:
   )
 }
 
-function Pole({ x, z, lamp, night }: { x: number; z: number; lamp?: boolean; night: boolean }) {
+function Pole({ x, z, lamp }: { x: number; z: number; lamp?: boolean }) {
   return (
     <group position={[x, 0, z]}>
       <mesh position={[0, 3.6, 0]} castShadow userData={occ}>
@@ -219,9 +220,8 @@ function Pole({ x, z, lamp, night }: { x: number; z: number; lamp?: boolean; nig
           </mesh>
           <mesh position={[0, -0.08, -0.5]}>
             <boxGeometry args={[0.24, 0.08, 0.36]} />
-            <meshStandardMaterial color="#fff6d8" emissive="#ffd27a" emissiveIntensity={night ? 2.5 : 0.1} />
+            <meshStandardMaterial color="#fff6d8" emissive="#ffd27a" emissiveIntensity={0.1} />
           </mesh>
-          {night && <pointLight position={[0, -0.4, -0.5]} intensity={14} distance={11} decay={1.6} color="#ffd59a" />}
         </group>
       )}
     </group>
@@ -266,7 +266,7 @@ function Planter({ x, z, s = 1 }: { x: number; z: number; s?: number }) {
   )
 }
 
-function StationeryShop({ x, z, night }: { x: number; z: number; night: boolean }) {
+function StationeryShop({ x, z }: { x: number; z: number }) {
   const boxes = useMemo(() => {
     const colors = ['#e74c3c', '#f1c40f', '#3498db', '#2ecc71', '#9b59b6', '#e67e22', '#ecf0f1', '#ff7eb6']
     const out: { p: THREE.Vector3Tuple; s: THREE.Vector3Tuple; c: string }[] = []
@@ -302,7 +302,7 @@ function StationeryShop({ x, z, night }: { x: number; z: number; night: boolean 
       {/* 간판 */}
       <mesh position={[0, 3.0, -0.25]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[4.2, 0.8]} />
-        <meshStandardMaterial map={signText('희망문방구', '#1f5fa8', '#fff7d6')} emissive={night ? '#ffffff' : '#000000'} emissiveIntensity={night ? 0.25 : 0} emissiveMap={signText('희망문방구', '#1f5fa8', '#fff7d6')} />
+        <meshStandardMaterial map={signText('희망문방구', '#1f5fa8', '#fff7d6')} />
       </mesh>
       {/* 줄무늬 차양 */}
       {Array.from({ length: 10 }, (_, i) => (
@@ -339,7 +339,6 @@ function StationeryShop({ x, z, night }: { x: number; z: number; night: boolean 
         <boxGeometry args={[2.2, 0.9, 0.6]} />
         <meshStandardMaterial map={wood('#9a6b3f')} />
       </mesh>
-      {night && <pointLight position={[0, 2.6, 0.8]} intensity={8} distance={7} color="#fff1d0" />}
     </group>
   )
 }
@@ -416,53 +415,23 @@ function DistantApartments() {
   )
 }
 
-/** 비 오는 날: 카메라 주변에 떨어지는 빗줄기 */
-function Rain() {
-  const count = 1400
-  const { mesh, data } = useMemo(() => {
-    const g = new THREE.BoxGeometry(0.008, 0.35, 0.008)
-    const m = new THREE.MeshBasicMaterial({ color: '#c9d6e3', transparent: true, opacity: 0.45 })
-    const mesh = new THREE.InstancedMesh(g, m, count)
-    mesh.frustumCulled = false
-    const data = Array.from({ length: count }, () => ({ x: (Math.random() - 0.5) * 24, y: Math.random() * 10, z: (Math.random() - 0.5) * 24, v: 9 + Math.random() * 4 }))
-    return { mesh, data }
-  }, [])
-  const tmp = useMemo(() => new THREE.Object3D(), [])
-  useFrame((_, dt) => {
-    const p = runtime.player
-    data.forEach((d, i) => {
-      d.y -= d.v * Math.min(dt, 0.1)
-      if (d.y < 0) d.y += 10
-      tmp.position.set(p.x + d.x, d.y, p.z + d.z)
-      tmp.updateMatrix()
-      mesh.setMatrixAt(i, tmp.matrix)
-    })
-    mesh.instanceMatrix.needsUpdate = true
-  })
-  return <primitive object={mesh} />
-}
-
 export function Alley() {
   useLayoutEffect(() => {
     runtime.bounds = ALLEY_BOUNDS
     runtime.colliders = ALLEY_COLLIDERS
   }, [])
-  const time = useStore((s) => s.settings.time)
-  const rain = useStore((s) => s.settings.rain)
-  const night = time === 'night'
   const tex = useMemo(() => ({ brick: brick(2, 2), brick2: brick(2, 2, '#7d5a48'), conc: concrete(2, 2) }), [])
-  const wet = rain ? 0.35 : 0.95
   return (
     <group>
       {/* 바닥 */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-5.5, 0, 0]} receiveShadow>
         <planeGeometry args={[33, 6.2]} />
-        <meshStandardMaterial map={asphalt(10, 2)} roughness={wet} metalness={rain ? 0.15 : 0} />
+        <meshStandardMaterial map={asphalt(10, 2)} roughness={0.95} />
       </mesh>
       {[-2.85, 2.85].map((z) => (
         <mesh key={z} rotation={[-Math.PI / 2, 0, 0]} position={[-5.5, 0.005, z]} receiveShadow>
           <planeGeometry args={[33, 0.5]} />
-          <meshStandardMaterial map={sidewalk(40, 1)} roughness={wet} />
+          <meshStandardMaterial map={sidewalk(40, 1)} roughness={0.95} />
         </mesh>
       ))}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[16.5, 0, 0]} receiveShadow>
@@ -479,20 +448,20 @@ export function Alley() {
       <Gate x={-15} z={-3.15} color="#3b6e8f" />
       <Gate x={-6} z={-3.15} color="#2f7d5b" label="우리 집" />
       <Gate x={3} z={-3.15} color="#8f3b3b" />
-      <Building x={-18} z={-6.4} w={7} d={5} h={5.8} tex={tex.brick} facing={1} night={night} tank />
-      <Building x={-6.5} z={-6.2} w={7} d={4.6} h={3.2} tex={tex.conc} facing={1} night={night} roof="#a8412f" />
-      <Building x={3} z={-6.6} w={8} d={5} h={6.2} tex={tex.brick2} facing={1} night={night} tank />
-      <Building x={9.4} z={-6.2} w={3.2} d={5} h={3.6} tex={tex.conc} facing={1} night={night} roof="#3d5a80" />
+      <Building x={-18} z={-6.4} w={7} d={5} h={5.8} tex={tex.brick} facing={1} tank />
+      <Building x={-6.5} z={-6.2} w={7} d={4.6} h={3.2} tex={tex.conc} facing={1} roof="#a8412f" />
+      <Building x={3} z={-6.6} w={8} d={5} h={6.2} tex={tex.brick2} facing={1} tank />
+      <Building x={9.4} z={-6.2} w={3.2} d={5} h={3.6} tex={tex.conc} facing={1} roof="#3d5a80" />
 
       {/* 남쪽: 담장, 집, 문방구 */}
       <Wall z={3.15} x0={-22} x1={1} gaps={[[-11, 1.5]]} />
       <Wall z={3.15} x0={8} x1={11} />
       <Gate x={-11} z={3.15} color="#6b5b95" facing={-1} />
-      <Building x={-17} z={6.4} w={9} d={5} h={6} tex={tex.brick} facing={-1} night={night} tank />
-      <Building x={-6} z={6.2} w={9} d={4.6} h={3.4} tex={tex.conc} facing={-1} night={night} roof="#36597a" />
-      <StationeryShop x={4.5} z={3.25} night={night} />
-      <Building x={4.5} z={7.4} w={7} d={2.5} h={3.6} tex={tex.conc} facing={-1} night={night} />
-      <Building x={9.6} z={6.4} w={2.8} d={5} h={4.5} tex={tex.brick2} facing={-1} night={night} />
+      <Building x={-17} z={6.4} w={9} d={5} h={6} tex={tex.brick} facing={-1} tank />
+      <Building x={-6} z={6.2} w={9} d={4.6} h={3.4} tex={tex.conc} facing={-1} roof="#36597a" />
+      <StationeryShop x={4.5} z={3.25} />
+      <Building x={4.5} z={7.4} w={7} d={2.5} h={3.6} tex={tex.conc} facing={-1} />
+      <Building x={9.6} z={6.4} w={2.8} d={5} h={4.5} tex={tex.brick2} facing={-1} />
 
       {/* 공터 경계 담 */}
       <Wall z={-7.5} x0={11} x1={22} h={1.5} />
@@ -506,10 +475,10 @@ export function Alley() {
       </mesh>
 
       {/* 전봇대와 전선 */}
-      <Pole x={-16} z={2.7} night={night} />
-      <Pole x={-4} z={2.7} lamp night={night} />
-      <Pole x={8} z={2.7} night={night} />
-      <Pole x={14} z={7} lamp night={night} />
+      <Pole x={-16} z={2.7} />
+      <Pole x={-4} z={2.7} lamp />
+      <Pole x={8} z={2.7} />
+      <Pole x={14} z={7} lamp />
       <Wire a={[-16, 6.6, 2.7]} b={[-4, 6.6, 2.7]} />
       <Wire a={[-4, 6.6, 2.7]} b={[8, 6.6, 2.7]} />
       <Wire a={[8, 6.6, 2.7]} b={[14, 6.6, 7]} />
@@ -530,7 +499,6 @@ export function Alley() {
       <DistantApartments />
 
       <RubberBandField />
-      {rain && <Rain />}
     </group>
   )
 }

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { resolveCircle, boxAt } from './collision'
 import { createRope, stepRope, maxDepression, maxDisplacement, nearestPoint } from './rope'
 import { solveLegIK, legFK, selectAnim, poseFor, HIP_HEIGHT, LEG } from './animation'
-import { initBand, updateBand, currentStep, type BandObs } from './rubberBand'
-import { startDialogue, answer, view } from './dialogue'
+import { BAND, ROUND, beatTime, initBand, playRecord, updateBand, type BandEvent, type BandObs, type BandState, type PressAction } from './rubberBand'
+import { startDialogue, answer, view, recordLine } from './dialogue'
 
 describe('collision', () => {
   it('pushes a circle out of a box and keeps it in bounds', () => {
@@ -71,50 +71,135 @@ describe('leg IK / animation', () => {
   })
 })
 
-describe('rubber band game progression', () => {
-  const g = { halfLen: 1.8, halfGap: 0.2 }
-  const obs = (o: Partial<BandObs>): BandObs => ({ x: 0, z: -1, grounded: true, depression: 0, anim: 'idle', hooked: false, hookedYaw: 0, ...o })
-  const run = (seq: Partial<BandObs>[]) => {
-    let s = initBand()
-    const events: string[] = []
-    for (const o of seq) {
-      const r = updateBand(s, obs(o), g)
+describe('rubber band rhythm judge', () => {
+  /** 관찰값을 시간 순서대로 흘려 넣는 작은 시뮬레이터. 바뀐 값만 넘기면 나머지는 유지된다. */
+  function sim() {
+    let s: BandState = initBand(0)
+    const ev: BandEvent[] = []
+    let cur: BandObs = { time: 0, z: -BAND.spotZ, grounded: true, depression: 0, anim: 'idle', hooked: false, hookedYaw: 0, press: null }
+    const at = (time: number, o: Partial<BandObs> = {}) => {
+      cur = { ...cur, ...o, time }
+      const r = updateBand(s, cur, { halfGap: BAND.halfGap })
       s = r.state
-      events.push(...r.events)
+      ev.push(...r.events)
     }
-    return { s, events }
+    const wait = (until: number) => {
+      for (let t = cur.time + 0.05; t < until; t += 0.05) at(t)
+    }
+    const press = (action: PressAction, time: number, o: Partial<BandObs> = {}) => at(time, { ...o, press: { action, time } })
+    const t0 = () => {
+      if (s.phase.kind !== 'play') throw new Error('not playing')
+      return s.phase.t0
+    }
+    return { at, wait, press, t0, ev, get s() { return s }, get cur() { return cur } }
   }
-  it('completes approach → jump → step → hook+turn → release only from observed motion', () => {
-    const { s, events } = run([
-      { z: -1 },
-      { z: -0.5 },
-      { z: -0.2, grounded: false },
-      { z: 0.1, grounded: false },
-      { z: 0.5, grounded: false },
-      { z: 0.6, grounded: true },
-      { z: 0.5, anim: 'step', depression: 0.08 },
-      { z: 0.5, hooked: true, hookedYaw: 1 },
-      { z: 0.5, hooked: true, hookedYaw: 3.1 },
-      { z: 0.7, grounded: false },
-      { z: 0.9, grounded: true },
-    ])
-    expect(currentStep(s)).toBe('done')
-    expect(events).toContain('finished')
+  type Sim = ReturnType<typeof sim>
+
+  /** 박자마다 맞는 키를 누르고 몸도 실제로 그 동작을 한다 */
+  function perfectBeat(h: Sim, i: number) {
+    const B = beatTime(h.t0(), i)
+    h.wait(B)
+    switch (ROUND[i].move) {
+      case 'cross': {
+        const side = h.cur.z < 0 ? -1 : 1
+        h.press('jump', B)
+        h.at(B + 0.1, { z: 0, grounded: false })
+        h.at(B + 0.35, { z: -side * BAND.spotZ, grounded: true })
+        break
+      }
+      case 'step':
+        h.press('step', B)
+        h.at(B + 0.1, { anim: 'step', depression: 0.08 })
+        h.at(B + 0.3, { anim: 'idle', depression: 0 })
+        break
+      case 'hook':
+        h.press('hook', B)
+        h.at(B + 0.1, { hooked: true })
+        break
+      case 'turn':
+        h.press('turn', B)
+        h.at(B + 0.3, { hookedYaw: 3 })
+        break
+      case 'release':
+        h.press('jump', B)
+        h.at(B + 0.1, { hooked: false, hookedYaw: 0, grounded: false })
+        h.at(B + 0.4, { grounded: true })
+        break
+    }
+  }
+  const restOver = (h: Sim) => {
+    if (h.s.phase.kind !== 'rest') throw new Error('not resting')
+    h.wait(h.s.phase.until + 0.1)
+  }
+
+  it('a full round on the beat raises the band, up to the knee', () => {
+    const h = sim()
+    for (let level = 0; level < 3; level++) {
+      expect(h.s.level).toBe(level)
+      for (let i = 0; i < ROUND.length; i++) perfectBeat(h, i)
+      if (level < 2) restOver(h)
+    }
+    expect(h.ev.map((e) => e.kind)).toEqual(['levelUp', 'restart', 'levelUp', 'restart', 'finished'])
+    expect(h.s.phase.kind).toBe('done')
+    expect(playRecord(h.s)).toEqual({ bestLabel: '무릎', misses: 0 })
   })
-  it('walking through the band is not a jump and only produces a gentle stumble', () => {
-    const { s, events } = run([{ z: -1 }, { z: -0.5 }, { z: 0 }, { z: 0.5 }])
-    expect(currentStep(s)).toBe('jump')
-    expect(events).toContain('stumble')
+
+  it('wrong key is a gentle miss, then a retry at the same height', () => {
+    const h = sim()
+    h.wait(beatTime(h.t0(), 0))
+    h.press('step', h.cur.time + 0.05)
+    expect(h.ev).toEqual([{ kind: 'miss', reason: 'wrong' }])
+    restOver(h)
+    expect(h.ev.at(-1)).toEqual({ kind: 'restart' })
+    expect(h.s.level).toBe(0)
+    expect(h.s.misses).toBe(1)
   })
-  it('pressing J without touching the rope does not count as a step', () => {
-    const { s } = run([{ z: -1 }, { z: -0.5, grounded: false }, { z: 0.1, grounded: false }, { z: 0.6 }, { z: 0.6, anim: 'step', depression: 0.005 }])
-    expect(currentStep(s)).toBe('step')
+
+  it('pressing too early counts as wrong', () => {
+    const h = sim()
+    h.press('jump', beatTime(h.t0(), 0) - 0.8)
+    expect(h.ev).toEqual([{ kind: 'miss', reason: 'wrong' }])
+  })
+
+  it('not pressing on the beat is late', () => {
+    const h = sim()
+    h.wait(beatTime(h.t0(), 0) + 0.6)
+    expect(h.ev).toEqual([{ kind: 'miss', reason: 'late' }])
+  })
+
+  it('walking through the band with the jump key is not a crossing jump', () => {
+    const h = sim()
+    const B = beatTime(h.t0(), 0)
+    h.wait(B)
+    h.press('jump', B)
+    h.at(B + 0.2, { z: 0 })
+    h.at(B + 0.4, { z: BAND.spotZ })
+    h.wait(B + 1.2)
+    expect(h.ev).toEqual([{ kind: 'miss', reason: 'body' }])
+  })
+
+  it('pressing J without actually pushing the rope down is not a step', () => {
+    const h = sim()
+    perfectBeat(h, 0)
+    const B = beatTime(h.t0(), 1)
+    h.wait(B)
+    h.press('step', B)
+    h.at(B + 0.1, { anim: 'step', depression: 0.005 })
+    h.wait(B + 1.2)
+    expect(h.ev).toEqual([{ kind: 'miss', reason: 'body' }])
   })
 })
 
 describe('local dialogue', () => {
+  const knee = { bestLabel: '무릎', misses: 2 }
+  it('opens with what actually happened in the play', () => {
+    const v = view(startDialogue(knee))
+    expect(v.ai).toContain('무릎')
+    expect(recordLine(knee)).toBe('고무줄 무릎까지 넘은 날')
+    expect(view(answer(startDialogue(knee), { value: 'fun' })).ai).toContain('2번')
+  })
   it('walks the empathy → words → for-me → save path', () => {
-    let s = startDialogue()
+    let s = startDialogue(knee)
     s = answer(s, { value: 'excluded' })
     expect(view(s).ai).toContain('같이 놀고 싶었겠구나')
     s = answer(s, { value: 'next' })
@@ -126,8 +211,10 @@ describe('local dialogue', () => {
     expect(s.alsoForMe).toBe(true)
     expect(view(s).ended).toBe(true)
   })
-  it('routes crisis language to help resources and allows quiet exit', () => {
-    expect(answer(startDialogue(), { text: '그냥 죽고 싶어' }).node).toBe('crisis')
-    expect(view(answer(startDialogue(), { value: '__quit' })).ended).toBe(true)
+  it('routes crisis language to help resources, allows quiet exit or continuing', () => {
+    const c = answer(startDialogue(knee), { text: '그냥 죽고 싶어' })
+    expect(c.node).toBe('crisis')
+    expect(answer(c, { value: '__continue' }).node).toBe('words')
+    expect(view(answer(startDialogue(knee), { value: '__quit' })).ended).toBe(true)
   })
 })

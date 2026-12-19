@@ -4,7 +4,7 @@
  */
 import type { AnimState, ActionKind } from '../game/animation'
 import type { Box2 } from '../game/collision'
-import type { BandState } from '../game/rubberBand'
+import type { BandState, PressAction } from '../game/rubberBand'
 import type { Rope, Sphere } from '../game/rope'
 import type { Camera } from 'three'
 import { Vector3 } from 'three'
@@ -13,7 +13,9 @@ export interface PlayerRuntime {
   x: number
   y: number
   z: number
+  vx: number
   vy: number
+  vz: number
   yaw: number
   speed: number
   grounded: boolean
@@ -33,7 +35,9 @@ export const runtime = {
     x: 0,
     y: 0,
     z: 0,
+    vx: 0,
     vy: 0,
+    vz: 0,
     yaw: Math.PI / 2,
     speed: 0,
     grounded: true,
@@ -61,6 +65,10 @@ export const runtime = {
   band: { depression: 0, displacement: 0 },
   /** 고무줄놀이 진행 판정 상태 (놀이 중일 때만) */
   bandSim: null as BandState | null,
+  /** 가장 최근에 누른 동작 키 (박자 판정용) */
+  lastPress: null as { action: PressAction; time: number } | null,
+  /** 자동으로 걸어갈 자리 (고무줄놀이 제자리로 돌아가기) */
+  goto: null as { x: number; z: number; yaw: number } | null,
   cam: null as Camera | null,
   render: { calls: 0, triangles: 0 },
 }

@@ -24,11 +24,9 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 
 .title { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(40,20,10,0.05), rgba(40,20,10,0.55)); cursor: pointer; padding: 16px; }
 .title-card { text-align: center; color: #fff8ea; text-shadow: 0 2px 12px rgba(0,0,0,0.5); max-width: 560px; }
-.title .kicker { font-size: clamp(18px, 4vw, 26px); letter-spacing: 0.2em; margin: 0; }
 .title h1 { font-size: clamp(64px, 16vw, 128px); margin: 0; line-height: 1; font-weight: 900; letter-spacing: -0.02em; }
 .title h1 span { color: var(--band); }
 .title .sub { font-size: clamp(16px, 3.6vw, 22px); margin: 8px 0 16px; }
-.title .motto { font-size: 15px; opacity: 0.95; margin-bottom: 24px; }
 .title .fine { color: #f7e9d0; }
 .big { font-size: 18px; padding: 12px 22px; }
 
@@ -42,19 +40,21 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 .prompt button { padding: 2px 8px; margin-left: 6px; }
 .help { position: absolute; left: 12px; bottom: 8px; margin: 0; color: #fff8ea; font-size: 12px; text-shadow: 0 1px 4px #000; max-width: 70vw; pointer-events: none; }
 
-.band { position: absolute; left: 12px; top: 56px; width: min(380px, calc(100vw - 24px)); background: rgba(251,244,230,0.94); border-radius: 14px; padding: 12px; box-shadow: var(--shadow); }
-.steps { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0 0 8px; flex-wrap: wrap; }
-.steps li { font-size: 13px; padding: 4px 8px; border-radius: 12px; background: #eadbbd; }
-.steps li.ok { background: #cfe8c6; color: #22512a; }
-.steps li.now { background: var(--band); font-weight: 700; }
-.band-msg { margin: 4px 0 8px; font-size: 15px; line-height: 1.45; }
-.band-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-.band-row button { padding: 4px 10px; font-size: 13px; }
-.band-row button.sel { background: var(--band); font-weight: 700; }
-.keys { font-size: 11px; color: #6b5a4a; margin: 8px 0 0; }
+.band { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); background: rgba(251,244,230,0.94); border-radius: 16px; padding: 10px 14px 12px; box-shadow: var(--shadow); text-align: center; }
+.levels { display: flex; justify-content: center; gap: 6px; }
+.levels span { font-size: 12px; padding: 2px 10px; border-radius: 12px; background: #eadbbd; color: #7a6a5a; }
+.levels span.ok { background: #cfe8c6; color: #22512a; }
+.levels span.now { background: var(--band); color: var(--ink); font-weight: 700; }
+.chant { font-size: clamp(30px, 7vw, 40px); font-weight: 900; margin: 6px 0 0; line-height: 1.15; }
+.keybadge { display: inline-block; min-height: 1.4em; margin: 4px 0 6px; font-size: 18px; font-weight: 800; color: var(--accent); }
+.dots { list-style: none; display: flex; justify-content: center; gap: 8px; padding: 0; margin: 0 0 6px; }
+.dots li { width: 12px; height: 12px; border-radius: 50%; background: #e2cfa9; }
+.dots li.ok { background: #7bb26c; }
+.dots li.now { background: var(--band); box-shadow: 0 0 0 3px #f2c23066; }
+.band-msg { margin: 2px 0 8px; font-size: 14px; line-height: 1.4; min-height: 1.4em; }
+.band .soft { padding: 4px 12px; font-size: 13px; }
 
 .subtitle { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); background: rgba(0,0,0,0.7); color: #fff; padding: 8px 14px; border-radius: 8px; max-width: min(640px, 92vw); text-align: center; font-size: 15px; pointer-events: none; }
-
 
 .dialogue, .sheet { position: absolute; right: 12px; bottom: 12px; width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow: auto; background: var(--paper); border-radius: 16px; padding: 14px; box-shadow: var(--shadow); }
 .dlg-head, .sheet-head { display: flex; align-items: center; gap: 8px; }
@@ -64,7 +64,6 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 .badge { font-size: 11px; background: #eadbbd; padding: 2px 8px; border-radius: 10px; }
 .dlg-ai { font-size: 17px; line-height: 1.55; margin: 10px 0; }
 .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.choices.col { flex-direction: column; }
 .choice { background: #fff; border: 1px solid #e2cfa9; text-align: left; }
 .free { display: flex; gap: 6px; margin: 6px 0; }
 .free input { flex: 1; min-width: 0; }
@@ -77,19 +76,9 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 .notes li.fresh { border-color: var(--band); box-shadow: 0 0 0 2px #f2c23055; }
 .notes q { display: block; font-size: 16px; margin-bottom: 4px; }
 .meta { font-size: 11px; color: #8a7a68; margin-right: 6px; }
-.music { list-style: none; padding: 0; }
-.music li { padding: 8px 0; border-bottom: 1px dashed #e2cfa9; }
-.links { display: flex; gap: 10px; font-size: 13px; margin-top: 4px; }
-.links a { color: #8a4a20; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .card { display: flex; flex-direction: column; text-align: left; gap: 4px; background: #fff; border: 1px solid #ecdcbc; }
 .card span { font-size: 11px; color: #7a6a5a; }
-.row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #efe3c8; }
-.status { list-style: none; padding: 0; }
-.h3 { font-size: 15px; margin: 12px 0 0; }
-.status li { padding: 6px 0; font-size: 14px; }
-.status .off { background: #f3e1b5; padding: 1px 6px; border-radius: 6px; font-size: 11px; }
-.status .on { background: #cfe8c6; padding: 1px 6px; border-radius: 6px; font-size: 11px; }
 .propbar { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background: var(--paper); border-radius: 14px; padding: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; box-shadow: var(--shadow); max-width: calc(100vw - 24px); }
 .propmemo { flex-basis: 100%; }
 
@@ -103,9 +92,8 @@ input, select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1p
 .tbtn.wide { grid-column: span 2; background: var(--accent2); color: #fff; }
 
 @media (max-width: 640px) {
-  .band { top: 96px; padding: 10px; }
-  .band-msg { font-size: 14px; }
-  .keys, .help { display: none; }
+  .band { top: 52px; padding: 8px 10px; }
+  .help { display: none; }
   .prompt { bottom: 200px; }
   .dialogue, .sheet { left: 8px; right: 8px; width: auto; bottom: 8px; max-height: 70vh; }
   .subtitle { bottom: 180px; }

@@ -8,15 +8,13 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { poseFor, REST_POSE, type Pose } from '../game/animation'
 import { createRope, maxDepression, maxDisplacement, setAnchors, stepRope, type Rope, type V3 } from '../game/rope'
-import { BAND_LEVELS, updateBand, type BandGeometry } from '../game/rubberBand'
+import { BAND, BEAT, LEVELS, beatView, playRecord, updateBand, type BandState } from '../game/rubberBand'
 import { runtime } from '../state/runtime'
-import { useStore } from '../state/store'
+import { tick } from '../state/sound'
+import { bandSpot, useStore, type BandView } from '../state/store'
 import { CharacterRig, type Look } from './CharacterRig'
 import { Label } from './Label'
 
-export const BAND_CENTER = { x: 16, z: 0 }
-export const BAND_GEOM: BandGeometry = { halfLen: 2.0, halfGap: 0.2 }
-const HOLDER_X = 2.25
 
 const LOOKS: Look[] = [
   { shirt: '#e98aa6', pants: '#b0324f', skin: '#f3cdb0', hair: '#24170f', shoes: '#f5f5f5', pigtails: true, skirt: true },
@@ -38,7 +36,11 @@ function Holder({ index, anchors }: { index: 0 | 1; anchors: React.MutableRefObj
     o.rThighZ = -0.24
     o.lKnee = o.rKnee = 0.08 + lean * 0.6
     o.hipY = -0.01 - lean * 0.05
-    o.spine = 0.03 * Math.sin(t.current * 1.3) - lean
+    // 놀이 중에는 박자에 맞춰 몸을 들썩인다 (구호를 같이 부르는 줄잡이)
+    const sim = runtime.bandSim
+    const bob = sim?.phase.kind === 'play' ? Math.abs(Math.sin((Math.PI * (runtime.time - sim.phase.t0)) / BEAT)) : 0
+    o.hipY -= 0.03 * bob
+    o.spine = 0.03 * Math.sin(t.current * 1.3) - lean + 0.06 * bob
     o.neck = 0.1
     o.lShoulderZ = o.rShoulderZ = 0.55
     o.lShoulder = o.rShoulder = -0.25
@@ -46,7 +48,7 @@ function Holder({ index, anchors }: { index: 0 | 1; anchors: React.MutableRefObj
     return o
   }
   return (
-    <group position={[BAND_CENTER.x + sign * HOLDER_X, 0, BAND_CENTER.z]} rotation={[0, -sign * (Math.PI / 2), 0]}>
+    <group position={[BAND.x + sign * BAND.holderX, 0, BAND.z]} rotation={[0, -sign * (Math.PI / 2), 0]}>
       <CharacterRig
         look={LOOKS[index]}
         pose={pose}
@@ -78,12 +80,28 @@ function Strand({ rope }: { rope: Rope }) {
   )
 }
 
+let lastBeat = -1
+/** 박자가 바뀔 때마다 '똑' (세는 박자는 작게, 동작 박자는 크게) */
+function playBeatSound(s: BandState) {
+  if (s.phase.kind !== 'play') return
+  const n = Math.floor((runtime.time - s.phase.t0) / BEAT)
+  if (n !== lastBeat && n >= 0 && n < 10) tick(n >= 4)
+  lastBeat = n
+}
+
+const toView = (s: BandState): BandView => {
+  const b = beatView(s, runtime.time)
+  return { level: s.level, best: s.best, beat: b.label, key: b.key, index: b.index, message: s.message, done: s.phase.kind === 'done' }
+}
+const sameView = (a: BandView, b: BandView) =>
+  a.level === b.level && a.best === b.best && a.beat === b.beat && a.key === b.key && a.index === b.index && a.message === b.message && a.done === b.done
+
 export function RubberBandField() {
   const anchors = useRef<V3[][]>([])
   const ropes = useMemo(() => {
-    const x0 = BAND_CENTER.x - HOLDER_X
-    const x1 = BAND_CENTER.x + HOLDER_X
-    return [-1, 1].map((s) => createRope({ x: x0, y: 0.12, z: s * BAND_GEOM.halfGap }, { x: x1, y: 0.12, z: s * BAND_GEOM.halfGap }))
+    const x0 = BAND.x - BAND.holderX
+    const x1 = BAND.x + BAND.holderX
+    return [-1, 1].map((s) => createRope({ x: x0, y: 0.12, z: BAND.z + s * BAND.halfGap }, { x: x1, y: 0.12, z: BAND.z + s * BAND.halfGap }))
   }, [])
 
   useEffect(() => {
@@ -97,11 +115,11 @@ export function RubberBandField() {
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.1)
     const st = useStore.getState()
-    const level = BAND_LEVELS.find((l) => l.id === (st.band?.level ?? 'ankle'))!
-    runtime.ropeHeight = level.height
+    const height = LEVELS[runtime.bandSim?.level ?? 0].height
+    runtime.ropeHeight = height
     const [A, B] = anchors.current
     ropes.forEach((rope, s) => {
-      if (A && B) setAnchors(rope, { ...A[s], y: level.height }, { ...B[s], y: level.height })
+      if (A && B) setAnchors(rope, { ...A[s], y: height }, { ...B[s], y: height })
       const hook = runtime.hook && runtime.hook.strand === s ? { index: runtime.hook.index, target: runtime.feet[1] } : null
       // 낮은 프레임레이트에서도 안정적이도록 2회 나눠 적분
       stepRope(rope, dt / 2, runtime.feet, hook)
@@ -116,27 +134,49 @@ export function RubberBandField() {
     const { state, events } = updateBand(
       sim,
       {
-        x: p.x - BAND_CENTER.x,
-        z: p.z - BAND_CENTER.z,
+        time: runtime.time,
+        z: p.z - BAND.z,
         grounded: p.grounded,
         depression: runtime.band.depression,
         anim: p.anim,
         hooked: p.hooked,
         hookedYaw: p.hookedYaw,
+        press: runtime.lastPress,
       },
-      BAND_GEOM,
+      BAND,
     )
     runtime.bandSim = state
-    if (state.stepIndex !== st.band.stepIndex || state.message !== st.band.message) st.showBand(state.stepIndex, state.message)
+    playBeatSound(state)
+    const view = toView(state)
+    if (!sameView(view, st.band)) st.showBand(view)
     for (const e of events) {
-      if (e === 'stumble' && !p.action) {
-        p.action = 'land' // 가볍게 균형 잡기
-        p.actionT = 0
-      }
-      if (e === 'finished') {
-        cheerUntil = performance.now() + 2200
-        st.say('친구들: 우와, 끝까지 해냈다! 같이 놀아서 좋았어.')
-        setTimeout(() => useStore.getState().openDialogue(), 1600)
+      switch (e.kind) {
+        case 'miss':
+          // 가볍게 균형을 잡고, 줄을 놓고, 제자리로 돌아간다
+          p.hooked = false
+          runtime.hook = null
+          if (!p.action) {
+            p.action = 'land'
+            p.actionT = 0
+          }
+          break
+        case 'restart':
+          runtime.goto = bandSpot(p.z)
+          break
+        case 'levelUp':
+          cheerUntil = performance.now() + 1500
+          break
+        case 'finished':
+          cheerUntil = performance.now() + 2200
+          st.say('친구들: 우와, 무릎까지 해냈다! 같이 놀아서 좋았어.')
+          setTimeout(() => {
+            const u = useStore.getState()
+            u.showBand({ ...view, done: true })
+            if (!u.dialogue) u.openDialogue(playRecord(state))
+          }, 1600)
+          break
+        default:
+          e satisfies never
       }
     }
   }, -1)

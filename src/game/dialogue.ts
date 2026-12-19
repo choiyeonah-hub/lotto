@@ -20,7 +20,15 @@ export interface DialogueView {
   ended: boolean
 }
 
+/** 방금 한 놀이의 기록: 대화가 실제로 있었던 일을 이야기하게 한다 */
+export interface PlayRecord {
+  /** 끝까지 해낸 가장 높은 줄 높이 (없으면 null) */
+  bestLabel: string | null
+  misses: number
+}
+
 export interface DialogueState {
+  record: PlayRecord
   node: DialogueNodeId
   words: string | null
   alsoForMe: boolean | null
@@ -40,9 +48,12 @@ export const CRISIS_RESOURCES = [
 
 export const WORD_SUGGESTIONS = ['너도 함께 놀 자격이 있어.', '잘 못해도 괜찮아.', '너다운 게 가장 좋아.']
 
-export function startDialogue(): DialogueState {
-  return { node: 'open', words: null, alsoForMe: null, saveRequested: false }
+export function startDialogue(record: PlayRecord): DialogueState {
+  return { record, node: 'open', words: null, alsoForMe: null, saveRequested: false }
 }
+
+/** 상자에 함께 남길 그날의 한 줄 */
+export const recordLine = (r: PlayRecord) => (r.bestLabel ? `고무줄 ${r.bestLabel}까지 넘은 날` : '고무줄놀이를 한 날')
 
 export function view(s: DialogueState): DialogueView {
   const v = (ai: string, choices: Choice[], freeText = false, placeholder?: string): DialogueView => ({
@@ -56,7 +67,7 @@ export function view(s: DialogueState): DialogueView {
   switch (s.node) {
     case 'open':
       return v(
-        '오늘 고무줄놀이 어땠어?',
+        (s.record.bestLabel ? `줄이 ${s.record.bestLabel} 높이까지 올라갔네! ` : '오늘은 조금만 뛰었네. 그래도 괜찮아. ') + '고무줄놀이 어땠어?',
         [
           { label: '재밌었어', value: 'fun' },
           { label: '어렸을 땐 끼고 싶어도 못 끼었어', value: 'excluded' },
@@ -67,7 +78,9 @@ export function view(s: DialogueState): DialogueView {
         '편하게 적어도 돼 (건너뛰어도 괜찮아)',
       )
     case 'fun':
-      return v('같이 뛰니까 즐거웠구나. 어릴 때도 이렇게 몸을 움직이며 노는 걸 좋아했어?', [
+      return v(
+        (s.record.misses > 0 ? `${s.record.misses}번 걸려도 다시 뛰었잖아. ` : s.record.bestLabel ? '한 번도 안 걸렸어! ' : '') + '어릴 때도 이렇게 노는 걸 좋아했어?',
+        [
         { label: '응, 좋아했어', value: 'next' },
         { label: '잘 기억나지 않아', value: 'next' },
         QUIT,
@@ -107,7 +120,10 @@ export function view(s: DialogueState): DialogueView {
       return {
         ...v(
           '많이 힘든 마음이 느껴져. 나는 상담사가 아니라서, 지금은 사람의 도움을 받는 게 가장 중요해. 아래 번호로 언제든 이야기할 수 있어.',
-          [{ label: '조금 쉬었다 할래', value: '__quit' }],
+          [
+            { label: '괜찮아, 계속 이야기할래', value: '__continue' },
+            { label: '조금 쉬었다 할래', value: '__quit' },
+          ],
         ),
         ended: false,
       }
@@ -120,6 +136,7 @@ export function answer(s: DialogueState, input: { value?: string; text?: string 
   if (text && CRISIS_PATTERN.test(text)) return { ...s, node: 'crisis' }
   const value = input.value
   if (value === '__quit') return { ...s, node: 'quiet' }
+  if (value === '__continue') return { ...s, node: 'words' }
   switch (s.node) {
     case 'open':
       if (value === 'fun' || value === 'excluded' || value === 'unsure') return { ...s, node: value }

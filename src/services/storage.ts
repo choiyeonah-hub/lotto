@@ -53,6 +53,8 @@ export interface MemoryNote {
   source: 'dialogue' | 'manual'
   /** 지금의 나에게도 듣고 싶은 말인지 (모르면 null) */
   alsoForMe: boolean | null
+  /** 그날 놀이 기록 한 줄 (예: '고무줄 무릎까지 넘은 날') */
+  context?: string
 }
 
 /** ObjectMemory: 방 안의 물건 하나에 연결된 글/말. objectId는 배치된 물건 id */
@@ -69,20 +71,12 @@ export interface PlacedProp {
   rotY: number
 }
 
-export type RoomKind = 'had' | 'wanted' | 'imagined'
-
-export interface Profile {
-  roomKind: RoomKind | null
-  /** 사용자가 직접 확인한 취향/기억만 담는다. 진단/유형 분류 없음 */
-  favoriteMusic: string[]
-}
 
 export const RUBBER_BAND_BOX = 'rubber-band-box'
 
 const K = {
   memories: 'objectMemories',
   room: 'roomLayout',
-  profile: 'profile',
 }
 
 export async function loadMemories(): Promise<Record<string, ObjectMemory>> {
@@ -108,10 +102,11 @@ export async function deleteMemoryNote(objectId: string, noteId: string): Promis
 export const loadRoom = async () => (await kv.get<PlacedProp[]>(K.room)) ?? []
 export const saveRoom = (props: PlacedProp[]) => kv.set(K.room, props)
 
-export const loadProfile = async (): Promise<Profile> => (await kv.get<Profile>(K.profile)) ?? { roomKind: null, favoriteMusic: [] }
-export const saveProfile = (p: Profile) => kv.set(K.profile, p)
 
-/** 설정 > '내 기록 모두 지우기' */
-export async function wipeAll(): Promise<void> {
-  await Promise.all(Object.values(K).map((k) => kv.del(k)))
+/** '내 기록 모두 지우기': 이 앱의 IndexedDB를 통째로 지운다 (새로고침 시 완료) */
+export function wipeAll(): Promise<void> {
+  return new Promise((resolve) => {
+    const r = indexedDB.deleteDatabase('by1998')
+    r.onsuccess = r.onerror = r.onblocked = () => resolve()
+  })
 }

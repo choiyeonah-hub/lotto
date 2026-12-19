@@ -29,13 +29,12 @@ export const ROOM_SPAWN = { x: 0.6, z: 0.6, yaw: Math.PI }
 export const ROOM_ZONES = [
   { id: 'door', label: '골목으로 나가기', x: 1.4, z: 1.75, r: 0.7 },
   { id: 'box', label: '고무줄 상자 열기', x: -1.3, z: -0.85, r: 0.8 },
-  { id: 'radio', label: '카세트 플레이어 (음악 선반)', x: 0.8, z: -1.25, r: 0.7 },
 ]
 
 const occ = { occluder: true }
 const clicked = (e: ThreeEvent<MouseEvent>) => e.delta < 8
 
-function Walls({ night }: { night: boolean }) {
+function Walls() {
   const mats = useMemo(() => {
     const wp = wallpaper()
     return { wall: new THREE.MeshStandardMaterial({ map: wp, roughness: 0.95, side: THREE.DoubleSide }) }
@@ -82,7 +81,7 @@ function Walls({ night }: { night: boolean }) {
         </mesh>
         <mesh position={[0.06, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
           <planeGeometry args={[1.2, 1.0]} />
-          <meshStandardMaterial color={night ? '#1b2440' : '#f6b26b'} emissive={night ? '#0e1630' : '#f08a4b'} emissiveIntensity={night ? 0.6 : 0.5} transparent opacity={0.35} />
+          <meshStandardMaterial color="#f6b26b" emissive="#f08a4b" emissiveIntensity={0.5} transparent opacity={0.35} />
         </mesh>
         {[-1, 1].map((s) => (
           <mesh key={s} position={[-0.1, 0.05, s * 0.72]} castShadow>
@@ -117,7 +116,7 @@ function Walls({ night }: { night: boolean }) {
       </mesh>
       <mesh position={[0, H - 0.04, 0]}>
         <cylinderGeometry args={[0.3, 0.3, 0.06, 24]} />
-        <meshStandardMaterial color="#ffffff" emissive="#fffbe8" emissiveIntensity={night ? 1.2 : 0.4} />
+        <meshStandardMaterial color="#ffffff" emissive="#fffbe8" emissiveIntensity={0.4} />
       </mesh>
       {/* 벽의 달력과 사진 */}
       <mesh position={[-0.2, 1.55, -D / 2 + 0.06]}>
@@ -132,7 +131,7 @@ function Walls({ night }: { night: boolean }) {
   )
 }
 
-function Furniture({ night }: { night: boolean }) {
+function Furniture() {
   const w = wood('#9a6a3f')
   const books = useMemo(
     () =>
@@ -174,7 +173,7 @@ function Furniture({ night }: { night: boolean }) {
           </mesh>
           <mesh position={[0.181, 0.21, 0]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[0.28, 0.21]} />
-            <meshStandardMaterial color="#2a3a3a" emissive={night ? '#3c7a6a' : '#1e3d36'} emissiveIntensity={0.8} />
+            <meshStandardMaterial color="#2a3a3a" emissive="#1e3d36" emissiveIntensity={0.8} />
           </mesh>
           <mesh position={[0.22, 0.005, 0]}>
             <boxGeometry args={[0.13, 0.02, 0.36]} />
@@ -278,7 +277,7 @@ function Furniture({ night }: { night: boolean }) {
           </mesh>
           <mesh position={[-0.04, 0.25, 0.205]}>
             <planeGeometry args={[0.4, 0.32]} />
-            <meshStandardMaterial color="#20302e" emissive="#9fc9c0" emissiveIntensity={night ? 0.35 : 0.08} roughness={0.15} />
+            <meshStandardMaterial color="#20302e" emissive="#9fc9c0" emissiveIntensity={0.08} roughness={0.15} />
           </mesh>
           {[0.32, 0.18].map((y) => (
             <mesh key={y} position={[0.22, y, 0.205]} rotation={[Math.PI / 2, 0, 0]}>
@@ -292,19 +291,10 @@ function Furniture({ night }: { night: boolean }) {
   )
 }
 
-/** 카세트 플레이어(라디오) — 누르면 음악 선반 */
+/** 카세트 플레이어(라디오) */
 function CassettePlayer() {
-  const openPanel = useStore((s) => s.openPanel)
   return (
-    <group
-      position={[0.75, 0.5, -1.7]}
-      onClick={(e) => {
-        if (!clicked(e)) return
-        e.stopPropagation()
-        openPanel('music')
-      }}
-      name="cassette-player"
-    >
+    <group position={[0.75, 0.5, -1.7]}>
       <mesh position={[0, 0.12, 0]} castShadow>
         <boxGeometry args={[0.42, 0.22, 0.14]} />
         <meshStandardMaterial color="#2b2b2b" roughness={0.4} metalness={0.3} />
@@ -417,7 +407,6 @@ function roomColliders(room: { propId: string; x: number; z: number }[]): Box2[]
 }
 
 export function Room() {
-  const night = useStore((s) => s.settings.time === 'night')
   const count = useStore((s) => s.memories[RUBBER_BAND_BOX]?.notes.length ?? 0)
   const openPanel = useStore((s) => s.openPanel)
   const room = useStore((s) => s.room)
@@ -427,8 +416,8 @@ export function Room() {
   }, [room])
   return (
     <group>
-      <Walls night={night} />
-      <Furniture night={night} />
+      <Walls />
+      <Furniture />
       <CassettePlayer />
       <group
         position={[-1.85, 0.745, -0.85]}
@@ -446,11 +435,11 @@ export function Room() {
       <PlacedProps />
       <PlacementGhost />
       {/* 실내 조명: 천장 형광등 + 창으로 드는 빛 */}
-      <pointLight position={[0, H - 0.25, 0]} intensity={night ? 6 : 2.2} distance={7} decay={1.5} color={night ? '#fff4d6' : '#fff8ee'} castShadow shadow-mapSize={[512, 512]} />
+      <pointLight position={[0, H - 0.25, 0]} intensity={2.2} distance={7} decay={1.5} color="#fff8ee" castShadow shadow-mapSize={[512, 512]} />
       <directionalLight
-        position={[7, night ? 3 : 2.6, -0.6]}
-        intensity={night ? 0.25 : 2.6}
-        color={night ? '#8fa6d8' : '#ffb067'}
+        position={[7, 2.6, -0.6]}
+        intensity={2.6}
+        color="#ffb067"
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-3}
